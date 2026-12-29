@@ -1,0 +1,28 @@
+name: daily-check
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send summary to Telegram
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import sqlite3, time, odds_tracker as t
+          db = sqlite3.connect("odds.db")
+          since = int(time.time()) - 86400
+          one = lambda sql: db.execute(sql, (since,)).fetchone()[0]
+          lines = ["Daily check, last 24 hours",
+                   f"Odds fetches: {one('SELECT COUNT(DISTINCT ts) FROM snapshots WHERE ts>?')}",
+                   f"New signals: {one('SELECT COUNT(*) FROM signals WHERE ts>?')}",
+                   f"Matches graded so far: {db.execute('SELECT COUNT(*) FROM events WHERE result IS NOT NULL').fetchone()[0]}"]
+          import io, contextlib
+          out = io.StringIO()
+          with contextlib.redirect_stdout(out):
+              t.report(db)
+          t.alert("\n".join(lines) + "\n\n" + out.getvalue())
+          PY
